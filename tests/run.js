@@ -1172,6 +1172,18 @@ section('London mulligan + zone moves');
   assert(va().zones.a.exile.some(c => c.uid === gy2.uid), 'graveyard -> exile');
   g.apply('a', { a: 'zoneMove', from: 'exile', uid: gy2.uid, to: 'hand' });
   assert(va().hand.some(c => c.uid === gy2.uid), 'exile -> hand (impulse retrieval)');
+  // Hand -> exile (e.g. Force of Will's alternate cost, imprint).
+  const toExile = va().hand[0];
+  const handBefore = va().hand.length;
+  g.apply('a', { a: 'exileFromHand', uid: toExile.uid });
+  assert(va().hand.length === handBefore - 1 && va().zones.a.exile.some(c => c.uid === toExile.uid),
+    'hand -> exile');
+  assert(g.viewFor('b').zones.a.exile.some(c => c.uid === toExile.uid) &&
+    new RegExp('exiles ' + toExile.name + ' from their hand').test(g.viewFor('b').log.map(l => l.text).join(' ')),
+    'hand -> exile is public and logged by name');
+  let exileErr = null;
+  try { g.apply('a', { a: 'exileFromHand', uid: 'nope' }); } catch (e) { exileErr = e; }
+  assert(exileErr && /not in your hand/.test(exileErr.message), 'exiling a card not in hand is refused');
   const libBefore = va().zones.a.libraryCount;
   g.apply('a', { a: 'discard', uid: gy2.uid });
   g.apply('a', { a: 'zoneMove', from: 'graveyard', uid: gy2.uid, to: 'library' });

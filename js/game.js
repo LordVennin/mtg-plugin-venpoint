@@ -20,6 +20,7 @@
  *   {a:'life', d:+1|-1|...}          adjust own life
  *   {a:'play', uid}                  hand -> battlefield
  *   {a:'discard', uid}               hand -> graveyard
+ *   {a:'exileFromHand', uid}         hand -> exile (face up, publicly logged)
  *   {a:'tap', uid}                   toggle tapped on own battlefield card
  *   {a:'untapAll'}                   untap all own battlefield cards
  *   {a:'counter', uid, d:+1|-1, kind:1|2|3}  adjust one of three counter types
@@ -308,6 +309,13 @@ var MTGGame = (function () {
         if (!dc) throw new Error('Card not in your hand');
         z.graveyard.push(dc);
         this._log(pid, me + ' discards ' + dc.name + '.');
+        break;
+      }
+      case 'exileFromHand': {
+        var xc = takeByUid(z.hand, action.uid, function (c) { return c.uid; });
+        if (!xc) throw new Error('Card not in your hand');
+        z.exile.push(xc);
+        this._log(pid, me + ' exiles ' + xc.name + ' from their hand.');
         break;
       }
       case 'tap': {

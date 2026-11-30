@@ -266,9 +266,11 @@ var GameUI = (function () {
 
   function zoneStrip(label, cards, zone, mine) {
     var inner = cards.length
-      ? cards.map(function (c) { return cardHtml(c, { zone: mine ? zone : null, small: true, mine: mine }); }).join('')
+      ? cards.map(function (c) { return cardHtml(c, { zone: mine ? zone : null, small: true, mine: mine, drag: mine }); }).join('')
       : '<span class="zone-empty">—</span>';
-    return '<div class="zone-strip"><span class="zone-label">' + label + ' (' + cards.length + ')</span>' +
+    // Your own command zone is a drop target (a commander going home).
+    var dropCls = mine && zone === 'command' ? ' mine-command' : '';
+    return '<div class="zone-strip' + dropCls + '"><span class="zone-label">' + label + ' (' + cards.length + ')</span>' +
       '<div class="zone-cards">' + inner + '</div></div>';
   }
 
@@ -287,7 +289,7 @@ var GameUI = (function () {
     }
     if (selected.zone === 'hand') {
       return b('play', '▶ Play') + b('to-stack', '⌛ Cast to stack') +
-        b('playfd', '🂠 Play face down') + b('discard', 'Discard') +
+        b('playfd', '🂠 Play face down') + b('discard', 'Discard') + b('hand-exile', '→ Exile') +
         b('hand-top', '⤒ Library top') + b('hand-bot', '⤓ Library bottom') +
         (view.bottoming > 0 ? b('bottom', '⤓ Bottom (mulligan)') : '') +
         (isCommanderCard(view, 'hand', selected.uid) ? b('hand-cmd', '→ Command zone') : '') +
@@ -783,6 +785,7 @@ var GameUI = (function () {
     var map = {
       'play': { a: 'play', uid: uid },
       'discard': { a: 'discard', uid: uid },
+      'hand-exile': { a: 'exileFromHand', uid: uid },
       'hand-top': { a: 'toLib', from: 'hand', uid: uid, pos: 'top' },
       'hand-bot': { a: 'toLib', from: 'hand', uid: uid, pos: 'bottom' },
       'bf-top': { a: 'toLib', from: 'battlefield', uid: uid, pos: 'top' },
@@ -1187,6 +1190,8 @@ var GameUI = (function () {
           act({ a: 'stackMove', uid: uid, to: 'battlefield' });
         } else if (from === 'graveyard' || from === 'exile') {
           act({ a: 'zoneMove', from: from, uid: uid, to: 'battlefield' });
+        } else if (from === 'command') {
+          act({ a: 'castCommander', uid: uid });
         }
       });
     });
@@ -1255,8 +1260,29 @@ var GameUI = (function () {
         else if (from === 'library') act({ a: 'fromTop', to: zone });
         else if (from === 'stack') act({ a: 'stackMove', uid: uid, to: zone });
         else if (from === 'hand' && zone === 'graveyard') act({ a: 'discard', uid: uid });
+        else if (from === 'hand' && zone === 'exile') act({ a: 'exileFromHand', uid: uid });
         else if ((from === 'graveyard' || from === 'exile') && from !== zone) {
           act({ a: 'zoneMove', from: from, uid: uid, to: zone });
+        }
+      });
+    });
+
+    // Your command zone takes your commander back from anywhere it can be
+    // dragged from (the engine refuses non-commanders with a toast).
+    board.querySelectorAll('.zone-strip.mine-command').forEach(function (strip) {
+      strip.addEventListener('dragover', function (ev) {
+        ev.preventDefault();
+        if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+      });
+      strip.addEventListener('drop', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        var uid = dragUid || (ev.dataTransfer && ev.dataTransfer.getData('text/plain'));
+        var from = dragZone;
+        dragUid = null;
+        if (!uid) return;
+        if (from === 'battlefield' || from === 'hand' || from === 'graveyard' || from === 'exile') {
+          act({ a: 'toCommand', uid: uid, from: from });
         }
       });
     });
