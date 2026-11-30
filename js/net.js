@@ -11,6 +11,12 @@
  *    ordinary client->server traffic. With ?relay=1 the relay is the server
  *    that served the page; ?relayhost=some.host targets another one.
  *
+ * Inside a Venpoint session the relay is the default: Venpoint runs it next
+ * to the game at <page dir>/ws (wss://<venpoint>/games/mtg/ws), because the
+ * public PeerJS TURN servers are gone and plain WebRTC can't cross many
+ * home/mobile NATs — guests' joins just hung. If that socket can't even open
+ * (a Venpoint install that predates the relay), it falls back to WebRTC.
+ *
  * Both backends expose the same host()/join() API, so the app never knows
  * which one it is on.
  */
@@ -64,11 +70,26 @@ var Net = (function () {
       var q = new URLSearchParams(window.location.search);
       var rh = q.get('relayhost');
       if (rh) return 'wss://' + rh + '/ws';
-      if (q.get('relay') === '1') {
-        var proto = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
-        return proto + window.location.host + '/ws';
-      }
+      if (q.get('relay') === '1') return sameOriginRelay();
     } catch (e) { /* no location — WebRTC default */ }
+    return null;
+  }
+
+  /** <page dir>/ws on this origin: /ws for relay-server.mjs serving the app
+   *  at the root, /games/mtg/ws when Venpoint serves it under a prefix. */
+  function sameOriginRelay() {
+    var proto = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+    var dir = window.location.pathname.replace(/[^/]*$/, '');
+    return proto + window.location.host + dir + 'ws';
+  }
+
+  /** The relay to try first when no backend was picked explicitly: inside a
+   *  Venpoint session, the one Venpoint runs beside the game. ?p2p=1 opts out. */
+  function autoRelayUrl() {
+    try {
+      if (new URLSearchParams(window.location.search).get('p2p') === '1') return null;
+      if (typeof VenpointStore !== 'undefined' && VenpointStore.available()) return sameOriginRelay();
+    } catch (e) { /* no location */ }
     return null;
   }
 
@@ -81,9 +102,12 @@ var Net = (function () {
     var done = false; // deliberately closed, or given up for good
     var retries = 0;
 
+    var everConnected = false; // any socket to the relay has opened
+
     function connect(resume) {
       ws = new WebSocket(url);
       ws.onopen = function () {
+        everConnected = true;
         ws.send(JSON.stringify(resume ? { t: 'host', resume: code, token: token } : { t: 'host' }));
       };
       ws.onmessage = function (ev) {
@@ -125,12 +149,15 @@ var Net = (function () {
             break;
         }
       };
-      ws.onerror = function () {
-        if (!opened && retries === 0) handlers.onError(new Error('Could not reach the relay server.'));
-      };
+      ws.onerror = function () { /* always followed by onclose */ };
       ws.onclose = function () {
         if (done) return;
-        if (!opened) { handlers.onError(new Error('Could not reach the relay server.')); return; }
+        if (!opened) {
+          done = true;
+          if (!everConnected && handlers.onUnreachable) handlers.onUnreachable();
+          else handlers.onError(new Error('Could not reach the relay server.'));
+          return;
+        }
         // The host's relay socket dropped (tunnel blip, wifi hiccup): keep
         // the room alive by resuming — the relay holds it for 5 minutes.
         retries++;
@@ -165,9 +192,19 @@ var Net = (function () {
   function relayJoin(url, code, handlers) {
     var ws = new WebSocket(url);
     var joined = false;
+    var connected = false; // the socket itself opened
+    var failed = false;    // an error was already reported
     var conn = { open: true };
 
-    ws.onopen = function () { ws.send(JSON.stringify({ t: 'join', code: code })); };
+    function fail(err) {
+      if (failed) return;
+      failed = true;
+      try { ws.onclose = null; ws.close(); } catch (e) { /* already closing */ }
+      if (!connected && handlers.onUnreachable) handlers.onUnreachable();
+      else handlers.onError(err);
+    }
+
+    ws.onopen = function () { connected = true; ws.send(JSON.stringify({ t: 'join', code: code })); };
     ws.onmessage = function (ev) {
       var msg;
       try { msg = JSON.parse(ev.data); } catch (e) { return; }
@@ -185,16 +222,17 @@ var Net = (function () {
           handlers.onMessage(msg.data);
           break;
         case 'error':
-          handlers.onError(new Error(msg.msg || 'Relay error'));
+          // Not joined yet (bad code): fail once and drop the socket.
+          // Joined (host gone for good): report it; onClose follows.
+          if (!joined) fail(new Error(msg.msg || 'Relay error'));
+          else handlers.onError(new Error(msg.msg || 'Relay error'));
           break;
       }
     };
-    ws.onerror = function () {
-      if (!joined) handlers.onError(new Error('Could not reach the relay server.'));
-    };
+    ws.onerror = function () { /* always followed by onclose */ };
     ws.onclose = function () {
       if (joined) handlers.onClose();
-      else handlers.onError(new Error('Could not reach the relay server.'));
+      else fail(new Error('Could not reach the relay server.'));
     };
 
     return {
@@ -215,7 +253,30 @@ var Net = (function () {
   function host(handlers) {
     var relay = relayUrl();
     if (relay) return relayHost(relay, handlers);
-    return peerHost(handlers);
+    var auto = autoRelayUrl();
+    if (!auto) return peerHost(handlers);
+    return withFallback(function (fallback) {
+      return relayHost(auto, Object.assign({}, handlers, { onUnreachable: fallback }));
+    }, function () { return peerHost(handlers); });
+  }
+
+  /** One stable handle over whichever backend is live: callers keep (and
+   *  compare) the object they got, while the relay attempt can quietly hand
+   *  over to WebRTC when the relay socket never opens. */
+  function withFallback(tryFirst, fallbackBackend) {
+    var active = null;
+    var closed = false;
+    var handle = {
+      send: function () { return active && active.send.apply(active, arguments); },
+      close: function () { closed = true; if (active) active.close(); }
+    };
+    active = tryFirst(function () {
+      if (closed) return;
+      if (typeof console !== 'undefined') console.warn('[net] relay unreachable — falling back to WebRTC');
+      active = fallbackBackend();
+      handle.peer = active.peer;
+    });
+    return handle;
   }
 
   function peerHost(handlers) {
@@ -254,7 +315,11 @@ var Net = (function () {
     code = normalizeCode(code);
     var relay = relayUrl();
     if (relay) return relayJoin(relay, code, handlers);
-    return peerJoin(code, handlers);
+    var auto = autoRelayUrl();
+    if (!auto) return peerJoin(code, handlers);
+    return withFallback(function (fallback) {
+      return relayJoin(auto, code, Object.assign({}, handlers, { onUnreachable: fallback }));
+    }, function () { return peerJoin(code, handlers); });
   }
 
   function peerJoin(code, handlers) {
