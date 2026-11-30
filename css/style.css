@@ -513,6 +513,17 @@ button.ctx {
 .peek-pos { font-size: 10px; color: var(--muted); text-align: left; margin-bottom: 2px; }
 
 .attach-hint { color: var(--accent); font-size: 13px; padding: 4px 0; }
+/* Your own hand is publicly revealed: loud on purpose, it's easy to forget. */
+.hand-revealed-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: #f2c94c; color: #1d1a10; border-radius: 6px;
+  padding: 6px 12px; margin: 4px 0; font-size: 13px; font-weight: 700;
+}
+.hand-revealed-banner .gact.mini {
+  background: #1d1a10; color: #f2c94c; border-color: #1d1a10;
+}
+.hand.hand-revealed { outline: 2px solid #f2c94c; outline-offset: 2px; border-radius: 6px; }
+.gact.revealing-on { background: #f2c94c; color: #1d1a10; border-color: #f2c94c; }
 .bottoming-banner {
   background: rgba(224, 160, 78, 0.12); border: 1px solid var(--warn); color: var(--warn);
   border-radius: 6px; padding: 6px 12px; margin: 4px 0; font-size: 13px; font-weight: 600;

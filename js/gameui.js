@@ -574,7 +574,13 @@ var GameUI = (function () {
           ? '<div class="bottoming-banner">Mulligan: put ' + view.bottoming + ' card' +
             (view.bottoming === 1 ? '' : 's') + ' on the bottom — select a hand card, then "⤓ Bottom of library".</div>'
           : '') +
-        '<div class="hand">' +
+        (view.openHands && view.openHands[me]
+          ? '<div class="hand-revealed-banner" role="status">' +
+              '<span>🖐 Your hand is revealed — every player can see it.</span>' +
+              '<button class="gact mini" data-act="revealHand">Hide hand</button>' +
+            '</div>'
+          : '') +
+        '<div class="hand' + (view.openHands && view.openHands[me] ? ' hand-revealed' : '') + '">' +
           view.hand.map(function (c) { return cardHtml(c, { zone: 'hand', mine: true, drag: true }); }).join('') +
           (view.hand.length ? '' : '<span class="zone-empty">hand empty</span>') +
         '</div>' +
@@ -590,7 +596,8 @@ var GameUI = (function () {
           '<button class="gact" data-act="deckMenu" title="search, shuffle, scry, mill, reveal… (or click your 📚 deck)">📚 Deck ▾</button>' +
           '<button class="gact" data-act="untapAll" title="hotkey: u">Untap all</button>' +
           (view.turn === 1 && view.game !== 'ygo' ? '<button class="gact" data-act="mulligan">Mulligan</button>' : '') +
-          '<button class="gact" data-act="revealHand" title="show your whole hand publicly (toggles)">' +
+          '<button class="gact' + (view.openHands && view.openHands[me] ? ' revealing-on' : '') +
+            '" data-act="revealHand" title="show your whole hand publicly (toggles)">' +
             (view.openHands && view.openHands[me] ? '🖐 Hide hand' : '🖐 Reveal hand') + '</button>' +
           '<button class="gact" data-act="discardRandom" title="discard a random card">🎲🗑 Discard random</button>' +
           '<button class="gact" data-act="token" title="hotkey: k">➕ Token</button>' +
