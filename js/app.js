@@ -373,7 +373,11 @@
     }
     var label = s.mode === 'commander' ? 'Commander'
       : App.tcg === 'ygo' ? 'Yu-Gi-Oh! constructed' : 'Constructed';
-    return label + ': ' + Object.keys(App.decks).length + '/' + App.players.length + ' decks submitted';
+    var submitted = Object.keys(App.decks).length;
+    var seated = App.players.length;
+    return label + ' · ' + seated + ' player' + (seated === 1 ? '' : 's') + ' seated · ' +
+      submitted + ' of ' + seated + ' deck' + (seated === 1 ? '' : 's') + ' submitted' +
+      (seated < 2 ? ' · waiting for more players to join' : '');
   }
 
   /* ---------------- host setup panel ---------------- */
@@ -1590,9 +1594,22 @@
     App.role = 'guest';
     App.myName = name;
     App.joinInfo = { name: name, code: code };
-    $('#btn-join').disabled = true;
+    setJoinPending(true);
 
-    App.conn = Net.join(code, {
+    // A join that never answers (signaling broker unreachable, NAT traversal
+    // stuck, host tab asleep) must not leave the button greyed out forever.
+    clearTimeout(App.joinTimer);
+    var myConn;
+    App.joinTimer = setTimeout(function () {
+      if (App.myId || App.conn !== myConn) return; // seated, or superseded
+      if (App.reconnectTries > 0) { guestConnectionLost(); return; }
+      try { myConn.close(); } catch (e) { /* already gone */ }
+      clearRejoin();
+      setJoinPending(false);
+      toast('Could not reach room ' + Net.normalizeCode(code) + ' — check the code and that the host still has the lobby open, then try again.', true);
+    }, JOIN_TIMEOUT_MS);
+
+    App.conn = myConn = Net.join(code, {
       onOpen: function () {
         App.conn.send({ t: 'hello', name: name });
       },
@@ -1601,10 +1618,19 @@
       onError: function (err) {
         if (App.reconnectTries > 0) { guestConnectionLost(); return; }
         clearRejoin(); // a fresh join failed (bad/expired code) — don't loop on refresh
-        $('#btn-join').disabled = false;
+        setJoinPending(false);
         toast(err.message || 'Connection failed', true);
       }
     });
+  }
+
+  var JOIN_TIMEOUT_MS = 20000;
+
+  function setJoinPending(pending) {
+    var btn = $('#btn-join');
+    btn.disabled = pending;
+    btn.textContent = pending ? 'Joining…' : 'Join room';
+    if (!pending) { clearTimeout(App.joinTimer); App.joinTimer = null; }
   }
 
   /* Guests remember their room per-tab so an accidental REFRESH rejoins
@@ -1639,7 +1665,7 @@
    */
   function guestConnectionLost() {
     if (!App.joinInfo || !App.myId) {
-      $('#btn-join').disabled = false;
+      setJoinPending(false);
       toast('Connection failed.', true);
       show('home');
       return;
@@ -1652,7 +1678,7 @@
       App.reconnectTries = 0;
       clearRejoin();
       toast('Could not reconnect. Rejoin with the same name to get your seat back.', true);
-      $('#btn-join').disabled = false;
+      setJoinPending(false);
       show('home');
       return;
     }
@@ -1670,7 +1696,7 @@
         saveRejoin();
         if (App.reconnectTries) toast('Reconnected!');
         App.reconnectTries = 0;
-        $('#btn-join').disabled = false;
+        setJoinPending(false);
         $('#room-code').textContent = Net.normalizeCode($('#code-input').value);
         $('#host-panel').hidden = true;
         $('#guest-panel').hidden = false;
@@ -1760,7 +1786,16 @@
     $('#lobby-info').textContent = info || '';
     $('#btn-close-room-lobby').hidden = App.role !== 'host';
     $('#btn-leave-room').hidden = App.role !== 'guest';
-    $('#deck-submit-panel').hidden = !isDeckMode(mode);
+    // The deck paste panel is shared by both roles. For the host it must sit
+    // BELOW the game-mode radios (where the cube/sealed/jumpstart setup goes),
+    // otherwise picking Constructed/Commander shoves the whole mode list
+    // down the page and the lobby jumps around.
+    var deckPanel = $('#deck-submit-panel');
+    var deckAnchor = App.role === 'host' ? $('#js-setup') : $('#guest-panel');
+    if (deckPanel.previousElementSibling !== deckAnchor) {
+      deckAnchor.insertAdjacentElement('afterend', deckPanel);
+    }
+    deckPanel.hidden = !isDeckMode(mode);
     $('#ds-label').innerHTML = currentTcg() === 'ygo'
       ? 'Your deck — one card per line (<code>3 Blue-Eyes White Dragon</code>). Extra-deck cards ' +
         '(Fusion / Synchro / XYZ / Link) are detected automatically and start in your extra deck.'
