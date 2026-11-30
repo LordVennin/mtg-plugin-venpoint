@@ -1162,6 +1162,17 @@ section('London mulligan + zone moves');
   assert(va().hand.length === 5 && va().bottoming === 0, 'after bottoming 2: 5-card hand');
   assert(/mulligan #2/.test(g.viewFor('b').log.map(l => l.text).join(' ')), 'mulligan count is logged');
 
+  // The generic "Library bottom" (toLib) also pays mulligan debt, and
+  // passing the turn clears any that's left — the banner used to stick.
+  g.apply('a', { a: 'mulligan' });
+  assert(va().bottoming === 3, 'third mulligan: 3 owed');
+  g.apply('a', { a: 'toLib', from: 'hand', uid: va().hand[0].uid, pos: 'bottom' });
+  assert(va().bottoming === 2, 'toLib to the bottom pays one mulligan card');
+  g.apply('a', { a: 'toLib', from: 'hand', uid: va().hand[0].uid, pos: 'top' });
+  assert(va().bottoming === 2, 'toLib to the TOP does not pay');
+  g.apply('a', { a: 'passTurn' });
+  assert(va().bottoming === 0, 'passing the turn clears leftover mulligan debt');
+
   // Zone moves: graveyard/exile -> anywhere.
   g.apply('a', { a: 'discard', uid: va().hand[0].uid });
   g.apply('a', { a: 'discard', uid: va().hand[0].uid });

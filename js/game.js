@@ -390,8 +390,17 @@ var MTGGame = (function () {
         if (lsrc === 'hand') {
           lcard = takeByUid(z.hand, action.uid, function (c) { return c.uid; });
           if (!lcard) throw new Error('Card not in your hand');
-          this._log(pid, me + ' puts a card from their hand on ' +
-            (lpos === 'top' ? 'top' : 'the bottom') + ' of their library.');
+          // Still owing mulligan cards? Any hand card sent to the bottom pays
+          // one — the generic "Library bottom" button used to leave the debt
+          // (and its banner) stuck for the whole game.
+          if (lpos === 'bottom' && (this.bottoming[pid] | 0) > 0) {
+            this.bottoming[pid]--;
+            this._log(pid, me + ' puts a card on the bottom of their library (' +
+              this.bottoming[pid] + ' to go).');
+          } else {
+            this._log(pid, me + ' puts a card from their hand on ' +
+              (lpos === 'top' ? 'top' : 'the bottom') + ' of their library.');
+          }
         } else if (lsrc === 'battlefield') {
           var lentry = takeByUid(z.battlefield, action.uid, function (e) { return e.card.uid; });
           if (!lentry) throw new Error('Card not on your battlefield');
@@ -481,6 +490,9 @@ var MTGGame = (function () {
         // player, no matter who pressed the button; resigned players skip.
         this._advanceActive();
         this.turn++;
+        // Mulligans are over once play moves on: drop any unpaid bottoming
+        // so its banner can't follow a player through the whole game.
+        this.bottoming = {};
         this._log(pid, me + ' passes the turn. Turn ' + this.turn + ' — ' + this.name(this.active) + '.');
         break;
       }

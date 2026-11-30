@@ -574,7 +574,7 @@ var GameUI = (function () {
         '<div id="ctx-bar" class="ctx-bar">' + contextButtons(view) + '</div>' +
         (view.bottoming > 0
           ? '<div class="bottoming-banner">Mulligan: put ' + view.bottoming + ' card' +
-            (view.bottoming === 1 ? '' : 's') + ' on the bottom — select a hand card, then "⤓ Bottom of library".</div>'
+            (view.bottoming === 1 ? '' : 's') + ' on the bottom — click a hand card, then "⤓ Bottom (mulligan)".</div>'
           : '') +
         (view.openHands && view.openHands[me]
           ? '<div class="hand-revealed-banner" role="status">' +
